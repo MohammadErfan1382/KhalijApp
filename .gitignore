@@ -1,0 +1,7 @@
+data/
+backups/
+.env
+node_modules/
+*.log
+.DS_Store
+.freebuff/

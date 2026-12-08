@@ -1,0 +1,22 @@
+{
+  "name": "khalij-rates",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "MVP پلتفرم مدیریت و نمایش نرخ صرافی",
+  "scripts": {
+    "dev": "bun run src/server.ts",
+    "start": "bun run src/server.ts",
+    "migrate": "bun run src/scripts/migrate.ts",
+    "seed": "bun run src/scripts/seed.ts",
+    "reset": "bun run src/scripts/seed.ts --reset",
+    "backup": "bun run src/scripts/backup.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "ci": "bun run typecheck && bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2"
+  }
+}
