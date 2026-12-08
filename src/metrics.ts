@@ -27,10 +27,7 @@ export type Stats = { count: number; median: number | null; p90: number | null; 
 export function stats(values: number[]): Stats {
   const v = values.filter((n) => Number.isFinite(n) && n >= 0).sort((a, b) => a - b);
   if (v.length === 0) return { count: 0, median: null, p90: null, avg: null };
-  const pick = (q: number): number => {
-    const idx = Math.min(v.length - 1, Math.max(0, Math.ceil(q * v.length) - 1));
-    return v[idx] ?? 0;
-  };
+  const pick = (q: number): number => v[Math.min(v.length - 1, Math.ceil(q * v.length) - 1)] ?? 0;
   const sum = v.reduce((a, b) => a + b, 0);
   return { count: v.length, median: pick(0.5), p90: pick(0.9), avg: sum / v.length };
 }

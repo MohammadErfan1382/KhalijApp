@@ -2,7 +2,7 @@ import { get, post, page, redirect, formString, formInt, requireUser, type Ctx }
 import { db } from '../db';
 import { config } from '../config';
 import { allowedMarketIds, can, scopeDecision } from '../rbac';
-import { saveCashVersion, saveFeeVersion, submitCashDraft, WorkflowError, type CashInput } from '../workflow';
+import { saveCashVersion, saveFeeVersion, submitCashDraft, WorkflowError, type CashInput, type FeeInput } from '../workflow';
 import { recordTiming } from '../metrics';
 import { badge, csrfInput, esc, fmtDateTime, moneyCell, selectOptions } from '../ui';
 import { formatMoney } from '../money';
@@ -538,13 +538,12 @@ function feeFormPage(ctx: Ctx, routeId: number | null): Response {
 function handleFeeSubmit(ctx: Ctx, routeId: number | null): Response {
   const user = requireUser(ctx);
   const mode = formString(ctx, 'mode');
-  const feeType: 'fixed' | 'percent' = formString(ctx, 'fee_type') === 'percent' ? 'percent' : 'fixed';
-  const input = {
+  const input: FeeInput = {
     sourceItemId: formInt(ctx, 'source_item_id') ?? 0,
     sourceMarketId: formInt(ctx, 'source_market_id') ?? 0,
     destItemId: formInt(ctx, 'dest_item_id') ?? 0,
     destMarketId: formInt(ctx, 'dest_market_id') ?? 0,
-    feeType,
+    feeType: formString(ctx, 'fee_type') === 'percent' ? 'percent' : 'fixed',
     fixedAmount: formString(ctx, 'fixed_amount'),
     feeCurrencyItemId: formInt(ctx, 'fee_currency_item_id'),
     percent: formString(ctx, 'percent'),

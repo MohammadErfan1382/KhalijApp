@@ -184,8 +184,8 @@ export async function handleRequest(req: Request): Promise<Response> {
         const data = (await req.json()) as Record<string, unknown>;
         for (const [k, v] of Object.entries(data)) form.set(k, typeof v === 'string' ? v : JSON.stringify(v));
       } else {
-        // نوع FormData در undici-types با نوع سراسری Bun یکی نیست؛ کست در همین مرز انجام می‌شود
-        form = (await req.formData()) as unknown as FormData;
+        // نوع FormData کتابخانه undici با نوع سراسری Bun یکی نیست؛ یک کست در همین مرز کافی است
+        form = (await req.formData()) as FormData;
       }
     } catch {
       return match.json
