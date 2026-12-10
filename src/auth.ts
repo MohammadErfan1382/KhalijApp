@@ -311,7 +311,7 @@ function countOtpEvents(action: string, since: string, where: string, value: str
 }
 
 /**
- * سقف درخواست کد و سقف بررسی ناموفق، برای یک شماره و یک IP.
+ * سقف درخواست کد و سقف بررسی ناموفق، برای یک شماره و یک IP. قفل از تلاش بعدی اعمال می‌شود.
  * منبع همان جدول حسابرسی است؛ جدول جدا لازم نیست. آدرس loopback و نامشخص
  * دامنه نمی‌سازد (مانند قفل رمز)، وگرنه پشت proxy همه با هم محدود می‌شدند.
  */
@@ -397,11 +397,8 @@ export function verifyOtp(mobileRaw: string, codeRaw: string, ip: string | null 
   if (row.code_hash !== hashCode(code)) {
     db().run('UPDATE otp_code SET attempts = attempts + 1 WHERE id = ?', [row.id]);
     audit({ actorId: null, action: 'auth.otp_failed', entityKind: 'mobile', method: 'mobile', details: { mobile }, ip });
-    const after = otpLimit('verify', mobile, ip);
-    throw new AuthError(
-      'otp',
-      after.limited ? otpLimitMessage(after.scope, after.minutesLeft) : 'کد وارد شده صحیح نیست.',
-    );
+    // شکستی که خودش سقف را پر می‌کند همچنان «کد نادرست» است؛ قفل از تلاش بعدی اعمال می‌شود.
+    throw new AuthError('otp', 'کد وارد شده صحیح نیست.');
   }
   db().run('UPDATE otp_code SET consumed_at = ? WHERE id = ?', [now(), row.id]);
   const existing = findUserByMobile(mobile) ?? findByIdentity('mobile', mobile);

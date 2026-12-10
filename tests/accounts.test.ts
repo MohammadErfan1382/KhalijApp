@@ -400,13 +400,18 @@ describe('حساب‌ها و ورود', () => {
     await client.get('/login');
     const mobile = '+989121120001';
     // هر کد ۵ تلاش دارد؛ با سه درخواست مجاز، ۱۰ شکست برای شماره پر می‌شود
+    let lastFailure = await client.get('/login');
     for (let round = 0; round < 2; round += 1) {
       const page = await client.post('/login/mobile/request', { mobile });
       expect(extractOtp(page.text)).toMatch(/^\d{6}$/);
       for (let i = 0; i < 5; i += 1) {
-        expect((await client.post('/login/mobile/verify', { mobile, code: '000000' })).status).toBe(200);
+        lastFailure = await client.post('/login/mobile/verify', { mobile, code: '000000' });
       }
     }
+    // شکست دهم خودش سقف را پر می‌کند، اما هنوز «کد نادرست» است
+    expect(lastFailure.status).toBe(200);
+    expect(lastFailure.text).toContain('کد وارد شده صحیح نیست');
+    expect(lastFailure.text).not.toContain('بیش از حد مجاز');
     expect(extractOtp((await client.post('/login/mobile/request', { mobile })).text)).toMatch(/^\d{6}$/);
     const blocked = await client.post('/login/mobile/verify', { mobile, code: '000000' });
     expect(blocked.status).toBe(200);
@@ -427,7 +432,9 @@ describe('حساب‌ها و ورود', () => {
       const mobile = `+9891213${String(10000 + i)}`;
       expect(extractOtp((await client.post('/login/mobile/request', { mobile })).text)).toMatch(/^\d{6}$/);
       for (let j = 0; j < 5; j += 1) {
-        await client.post('/login/mobile/verify', { mobile, code: '000000' });
+        const failure = await client.post('/login/mobile/verify', { mobile, code: '000000' });
+        // آخرین شکست بیستمی هنوز «کد نادرست» است؛ قفل از بررسی بعدی اعمال می‌شود
+        if (i === 3 && j === 4) expect(failure.text).toContain('کد وارد شده صحیح نیست');
       }
     }
     const mobile = '+989121390099';
