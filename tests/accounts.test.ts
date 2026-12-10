@@ -532,6 +532,52 @@ describe('حساب‌ها و ورود', () => {
     expect(afterWindow.text).not.toContain('بیش از حد مجاز');
   });
 
+  test('پنجرهٔ ۱۵ دقیقه‌ای سقف درخواست کد (شماره و IP) با گذشت زمان صفر می‌شود', async () => {
+    const client = new Client();
+    client.remoteIp = '198.51.100.77';
+    await client.get('/login');
+    const ip = '198.51.100.77';
+    const mobile = '+989121150001';
+    const requestCount = (where: string, value: string) =>
+      db()
+        .query<{ c: number }, [string, string]>(
+          `SELECT COUNT(*) AS c FROM audit_event
+           WHERE action = 'auth.otp_requested' AND at >= ? AND ${where} = ?`,
+        )
+        .get(new Date(Date.now() - 15 * 60_000).toISOString(), value)?.c ?? 0;
+    const requestCode = async (target: string) => extractOtp((await client.post('/login/mobile/request', { mobile: target })).text);
+
+    // سه درخواست برای یک شماره مجاز است و چهارمی محدود می‌شود
+    for (let i = 0; i < 3; i += 1) expect(await requestCode(mobile)).toMatch(/^\d{6}$/);
+    const mobileBlocked = await client.post('/login/mobile/request', { mobile });
+    expect(mobileBlocked.text).toContain('برای این شماره بیش از حد مجاز');
+    expect(requestCount('json_extract(details, \'$.mobile\')', mobile)).toBe(3);
+
+    // با هفت درخواست دیگر برای شماره‌های تازه، سقف ۱۰ درخواست برای IP پر می‌شود
+    for (let i = 0; i < 7; i += 1) {
+      expect(await requestCode(`+98912115${String(10010 + i)}`)).toMatch(/^\d{6}$/);
+    }
+    expect(requestCount('ip', ip)).toBe(10);
+    const ipBlocked = await client.post('/login/mobile/request', { mobile: '+989121150099' });
+    expect(ipBlocked.text).toContain('برای این IP بیش از حد مجاز');
+
+    // زمان رکوردهای همین IP ۱۶ دقیقه عقب می‌رود تا از پنجره بیرون بروند
+    db().run(
+      `UPDATE audit_event SET at = strftime('%Y-%m-%dT%H:%M:%fZ', at, '-16 minutes') WHERE ip = ?`,
+      [ip],
+    );
+    expect(requestCount('ip', ip)).toBe(0);
+    expect(requestCount('json_extract(details, \'$.mobile\')', mobile)).toBe(0);
+    const kept = db()
+      .query<{ c: number }, [string]>(`SELECT COUNT(*) AS c FROM audit_event WHERE action = 'auth.otp_requested' AND ip = ?`)
+      .get(ip)?.c;
+    expect(kept).toBe(10);
+
+    // همان شماره و همان IP دوباره می‌توانند کد بگیرند
+    expect(await requestCode(mobile)).toMatch(/^\d{6}$/);
+    expect(await requestCode('+989121150098')).toMatch(/^\d{6}$/);
+  });
+
   test('بررسی ناموفق کد از یک IP برای شماره‌های مختلف محدود می‌شود', async () => {
     const client = new Client();
     client.remoteIp = '198.51.100.74';
