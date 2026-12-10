@@ -127,12 +127,21 @@ export function clearSessionCookie(): string {
  * IP مؤثر درخواست. سرآیندهای proxy فقط با `TRUST_PROXY=true` معتبرند؛
  * وگرنه IP واقعی اتصال (که سرور گزارش می‌کند) استفاده می‌شود تا جعل سرآیند
  * دامنهٔ قفل ورود و سابقهٔ حسابرسی را عوض نکند.
+ *
+ * با `TRUST_PROXY=true` آخرین پرش زنجیرهٔ `X-Forwarded-For` گرفته می‌شود؛
+ * آن مقدار را خود proxy مطمئن افزوده است. مقدارهای پیش از آن را کاربر
+ * می‌تواند جعل کند، پس ملاک نیستند.
  */
 export function clientIp(req: Request, remoteIp: string | null = null): string {
   const peer = remoteIp?.trim() || 'local';
   if (!config.trustProxy) return peer;
-  const forwarded = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-  return forwarded || req.headers.get('cf-connecting-ip') || peer;
+  const chain = (req.headers.get('x-forwarded-for') ?? '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part !== '');
+  const lastHop = chain.length > 0 ? chain[chain.length - 1] : '';
+  const cloudflare = req.headers.get('cf-connecting-ip')?.trim() ?? '';
+  return lastHop || cloudflare || peer;
 }
 
 /** مسیریابی و اجرای درخواست؛ همه دسترسی‌ها سمت سرور اعمال می‌شوند (D-09) */

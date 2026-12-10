@@ -222,13 +222,27 @@ function countFailures(scope: 'username' | 'ip', value: string, since: string): 
 }
 
 /**
+ * آدرس‌های loopback و نامشخص دامنهٔ قفل IP نمی‌سازند.
+ * پشت reverse proxy همهٔ درخواست‌ها از 127.0.0.1 می‌آیند؛ قفل بر پایهٔ آن
+ * همهٔ کاربران را با هم قفل می‌کند، پس در این حالت فقط نام کاربری قفل می‌شود.
+ */
+export function isLockableIp(ip: string | null): ip is string {
+  if (!ip) return false;
+  const v = ip.trim().toLowerCase();
+  if (!v || v === 'local' || v === 'unknown') return false;
+  if (v === '::1' || v === '::' || v === '0.0.0.0') return false;
+  const bare = v.startsWith('::ffff:') ? v.slice(7) : v;
+  return !bare.startsWith('127.');
+}
+
+/**
  * قفل موقت پس از تکرار شکست ورود با رمز؛ بر پایهٔ نام کاربری و IP.
  * منبع شمارش، همان رویدادهای `auth.login_failed` در جدول حسابرسی است؛ جدول جدا لازم نیست.
  */
 export function loginLock(usernameRaw: string, ip: string | null): LoginLock {
   const since = new Date(Date.now() - LOGIN_FAILURE_WINDOW_MS).toISOString();
   const byUser = countFailures('username', normalizeUsername(usernameRaw), since);
-  const byIp = ip ? countFailures('ip', ip, since) : { c: 0, last: null };
+  const byIp = isLockableIp(ip) ? countFailures('ip', ip, since) : { c: 0, last: null };
   const scopes: { scope: 'username' | 'ip'; row: FailureRow; max: number }[] = [
     { scope: 'username', row: byUser, max: LOGIN_MAX_FAILURES_PER_USER },
     { scope: 'ip', row: byIp, max: LOGIN_MAX_FAILURES_PER_IP },

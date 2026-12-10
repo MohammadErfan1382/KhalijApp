@@ -1,6 +1,7 @@
 import { describe, expect, test, beforeEach } from 'bun:test';
 import { seededDatabase, login, Client, ids, auditActions } from './helpers';
 import { db } from '../src/db';
+import { config } from '../src/config';
 
 beforeEach(async () => {
   await seededDatabase();
@@ -88,6 +89,61 @@ describe('حساب‌ها و ورود', () => {
     await elsewhere.get('/login');
     const ok = await elsewhere.post('/login', { username: 'admin', password: 'Admin@12345' });
     expect(ok.status).toBe(303);
+  });
+
+  test('آدرس‌های loopback دامنهٔ قفل IP نمی‌سازند (حالت پشت reverse proxy)', async () => {
+    const attacker = new Client();
+    attacker.remoteIp = '127.0.0.1';
+    await attacker.get('/login');
+    for (let i = 0; i < 20; i += 1) {
+      await attacker.post('/login', { username: `ghost${i}`, password: 'wrong-password' });
+    }
+
+    const overIpv4Loopback = new Client();
+    overIpv4Loopback.remoteIp = '127.0.0.1';
+    await overIpv4Loopback.get('/login');
+    const admin = await overIpv4Loopback.post('/login', { username: 'admin', password: 'Admin@12345' });
+    expect(admin.status).toBe(303);
+
+    const overIpv6Loopback = new Client();
+    overIpv6Loopback.remoteIp = '::1';
+    await overIpv6Loopback.get('/login');
+    expect((await overIpv6Loopback.post('/login', { username: 'operator', password: 'Operator@12345' })).status).toBe(303);
+
+    const unknownAddress = new Client();
+    await unknownAddress.get('/login');
+    expect((await unknownAddress.post('/login', { username: 'viewer', password: 'Viewer@12345' })).status).toBe(303);
+  });
+
+  test('با TRUST_PROXY، IP مؤثر از آخرین پرش proxy گرفته می‌شود نه مقدار جعلی اول', async () => {
+    const before = config.trustProxy;
+    config.trustProxy = true;
+    try {
+      const attacker = new Client();
+      attacker.remoteIp = '127.0.0.1';
+      await attacker.get('/login');
+      for (let i = 0; i < 20; i += 1) {
+        // بخش اول را مهاجم نوشته؛ بخش آخر را proxy مطمئن افزوده است
+        attacker.forwardedFor = `10.0.0.${i}, 198.51.100.30`;
+        await attacker.post('/login', { username: `ghost${i}`, password: 'wrong-password' });
+      }
+
+      const sameRealIp = new Client();
+      sameRealIp.remoteIp = '127.0.0.1';
+      sameRealIp.forwardedFor = '203.0.113.1, 198.51.100.30';
+      await sameRealIp.get('/login');
+      const blocked = await sameRealIp.post('/login', { username: 'admin', password: 'Admin@12345' });
+      expect(blocked.status).toBe(200);
+      expect(blocked.text).toContain('بیش از حد مجاز');
+
+      const otherRealIp = new Client();
+      otherRealIp.remoteIp = '127.0.0.1';
+      otherRealIp.forwardedFor = '198.51.100.30, 192.0.2.55';
+      await otherRealIp.get('/login');
+      expect((await otherRealIp.post('/login', { username: 'admin', password: 'Admin@12345' })).status).toBe(303);
+    } finally {
+      config.trustProxy = before;
+    }
   });
 
   test('X-Forwarded-For جعلی دامنهٔ قفل IP را عوض نمی‌کند', async () => {
