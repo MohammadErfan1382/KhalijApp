@@ -132,6 +132,11 @@ export function clearSessionCookie(): string {
  * تعداد `TRUST_PROXY_HOPS` پرش از انتها. با یک proxy همین آخرین پرش است.
  * با دو proxy، آخرین پرش آدرس proxy اول است، پس باید `TRUST_PROXY_HOPS=2`
  * باشد تا IP واقعی کاربر به دست آید. مقدارهای سمت چپ را کاربر می‌تواند جعل کند.
+ *
+ * اگر زنجیره از `TRUST_PROXY_HOPS` کوتاه‌تر باشد، یک proxy مطمئن سرآیند را
+ * اضافه نکرده است؛ در این حالت هیچ مقدار `X-Forwarded-For` ملاک نیست و IP
+ * اتصال (یا `CF-Connecting-IP`) استفاده می‌شود تا چپ‌ترین مقدار جعلی دامنهٔ
+ * قفل نسازد.
  */
 export function clientIp(req: Request, remoteIp: string | null = null): string {
   const peer = remoteIp?.trim() || 'local';
@@ -140,10 +145,10 @@ export function clientIp(req: Request, remoteIp: string | null = null): string {
     .split(',')
     .map((part) => part.trim())
     .filter((part) => part !== '');
-  const hops = Math.min(Math.max(1, config.trustProxyHops), chain.length);
-  const index = chain.length - hops;
-  const trustedHop = index >= 0 ? chain[index] : '';
   const cloudflare = req.headers.get('cf-connecting-ip')?.trim() ?? '';
+  const hops = Math.max(1, config.trustProxyHops);
+  if (chain.length < hops) return cloudflare || peer;
+  const trustedHop = chain[chain.length - hops] ?? '';
   return trustedHop || cloudflare || peer;
 }
 

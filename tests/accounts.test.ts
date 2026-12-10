@@ -180,6 +180,49 @@ describe('حساب‌ها و ورود', () => {
     }
   });
 
+  test('زنجیرهٔ X-Forwarded-For کوتاه‌تر از TRUST_PROXY_HOPS، دامنهٔ قفل از مقدار جعلی نمی‌سازد', async () => {
+    const beforeProxy = config.trustProxy;
+    const beforeHops = config.trustProxyHops;
+    config.trustProxy = true;
+    config.trustProxyHops = 2;
+    try {
+      const attacker = new Client();
+      attacker.remoteIp = '198.51.100.40';
+      await attacker.get('/login');
+      for (let i = 0; i < 20; i += 1) {
+        // زنجیره یک پرش دارد و از دو پرش مطمئن کوتاه‌تر است؛ این مقدار را خود کاربر نوشته
+        attacker.forwardedFor = '192.0.2.55';
+        await attacker.post('/login', { username: `ghost${i}`, password: 'wrong-password' });
+      }
+
+      // همان IP اتصال با سرآیند دیگری هم قفل است
+      const samePeer = new Client();
+      samePeer.remoteIp = '198.51.100.40';
+      samePeer.forwardedFor = '203.0.113.9';
+      await samePeer.get('/login');
+      const blocked = await samePeer.post('/login', { username: 'admin', password: 'Admin@12345' });
+      expect(blocked.status).toBe(200);
+      expect(blocked.text).toContain('بیش از حد مجاز');
+
+      // IP اتصال دیگر که همان مقدار جعلی را می‌فرستد، قفل نشده است
+      const spoofedValue = new Client();
+      spoofedValue.remoteIp = '192.0.2.55';
+      spoofedValue.forwardedFor = '192.0.2.55';
+      await spoofedValue.get('/login');
+      expect((await spoofedValue.post('/login', { username: 'admin', password: 'Admin@12345' })).status).toBe(303);
+
+      // کاربر دیگری با IP اتصال متفاوت هم آزاد است
+      const otherPeer = new Client();
+      otherPeer.remoteIp = '192.0.2.77';
+      otherPeer.forwardedFor = '192.0.2.55';
+      await otherPeer.get('/login');
+      expect((await otherPeer.post('/login', { username: 'operator', password: 'Operator@12345' })).status).toBe(303);
+    } finally {
+      config.trustProxy = beforeProxy;
+      config.trustProxyHops = beforeHops;
+    }
+  });
+
   test('X-Forwarded-For جعلی دامنهٔ قفل IP را عوض نمی‌کند', async () => {
     const attacker = new Client();
     attacker.remoteIp = '198.51.100.30';
