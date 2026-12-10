@@ -424,6 +424,66 @@ describe('حساب‌ها و ورود', () => {
     expect((await client.post('/login/mobile/verify', { mobile: other, code })).status).toBe(200);
   });
 
+  test('پنجرهٔ ۱۵ دقیقه‌ای محدودیت کد با گذشت زمان صفر می‌شود', async () => {
+    const client = new Client();
+    client.remoteIp = '198.51.100.75';
+    await client.get('/login');
+    const mobile = '+989121140001';
+    // همان شمارشی که otpLimit می‌کند: رویدادهای همین پنجره برای همین شماره
+    const windowFailures = () =>
+      db()
+        .query<{ c: number }, [string, string]>(
+          `SELECT COUNT(*) AS c FROM audit_event
+           WHERE action = 'auth.otp_failed' AND at >= ? AND json_extract(details, '$.mobile') = ?`,
+        )
+        .get(new Date(Date.now() - 15 * 60_000).toISOString(), mobile)?.c ?? 0;
+
+    // دو کد و ده شکست: سقف شماره پر می‌شود
+    for (let round = 0; round < 2; round += 1) {
+      expect(extractOtp((await client.post('/login/mobile/request', { mobile })).text)).toMatch(/^\d{6}$/);
+      for (let i = 0; i < 5; i += 1) {
+        await client.post('/login/mobile/verify', { mobile, code: '000000' });
+      }
+    }
+    expect(windowFailures()).toBe(10);
+    const overLimit = await client.post('/login/mobile/verify', { mobile, code: '000000' });
+    expect(overLimit.text).toContain('برای این شماره بیش از حد مجاز');
+
+    // زمان رکوردهای همین شماره ۱۶ دقیقه عقب می‌رود تا از پنجره بیرون بروند
+    db().run(
+      `UPDATE audit_event SET at = strftime('%Y-%m-%dT%H:%M:%fZ', at, '-16 minutes')
+       WHERE json_extract(details, '$.mobile') = ?`,
+      [mobile],
+    );
+    expect(windowFailures()).toBe(0);
+
+    // رکوردها پاک نشده‌اند؛ فقط دیگر در پنجره نیستند
+    const kept = db()
+      .query<{ c: number }, [string]>(
+        `SELECT COUNT(*) AS c FROM audit_event WHERE action = 'auth.otp_failed' AND json_extract(details, '$.mobile') = ?`,
+      )
+      .get(mobile)?.c;
+    expect(kept).toBe(10);
+
+    // درخواست و بررسی دوباره آزاد است
+    expect(extractOtp((await client.post('/login/mobile/request', { mobile })).text)).toMatch(/^\d{6}$/);
+    const afterWindow = await client.post('/login/mobile/verify', { mobile, code: '000000' });
+    expect(afterWindow.text).toContain('کد وارد شده صحیح نیست');
+    expect(afterWindow.text).not.toContain('بیش از حد مجاز');
+
+    // پنجرهٔ تازه هم دوباره تا سقف پر می‌شود
+    for (let i = 0; i < 4; i += 1) {
+      await client.post('/login/mobile/verify', { mobile, code: '000000' });
+    }
+    expect(extractOtp((await client.post('/login/mobile/request', { mobile })).text)).toMatch(/^\d{6}$/);
+    for (let i = 0; i < 5; i += 1) {
+      await client.post('/login/mobile/verify', { mobile, code: '000000' });
+    }
+    expect(windowFailures()).toBe(10);
+    const blockedAgain = await client.post('/login/mobile/verify', { mobile, code: '000000' });
+    expect(blockedAgain.text).toContain('برای این شماره بیش از حد مجاز');
+  });
+
   test('بررسی ناموفق کد از یک IP برای شماره‌های مختلف محدود می‌شود', async () => {
     const client = new Client();
     client.remoteIp = '198.51.100.74';
