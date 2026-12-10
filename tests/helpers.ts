@@ -13,10 +13,13 @@ export class Client {
   remoteIp: string | null = null;
   /** سرآیند جعلی X-Forwarded-For برای آزمون مقاومت در برابر جعل */
   forwardedFor = '';
+  /** سرآیند X-Forwarded-Proto برای آزمون کوکی Secure پشت proxy با TLS */
+  forwardedProto = '';
 
   async req(method: string, path: string, body?: FormData): Promise<Result> {
     const headers: Record<string, string> = {};
     if (this.forwardedFor) headers['x-forwarded-for'] = this.forwardedFor;
+    if (this.forwardedProto) headers['x-forwarded-proto'] = this.forwardedProto;
     if (this.cookies.size > 0) {
       headers.cookie = Array.from(this.cookies.entries())
         .map(([k, v]) => `${k}=${v}`)

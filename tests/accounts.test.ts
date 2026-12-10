@@ -223,6 +223,48 @@ describe('حساب‌ها و ورود', () => {
     }
   });
 
+  test('پشت proxy با TLS، X-Forwarded-Proto کوکی نشست را Secure می‌کند', async () => {
+    const before = config.trustProxy;
+    config.trustProxy = true;
+    try {
+      // TLS در proxy تمام می‌شود؛ برنامه درخواست http می‌بیند و پروتکل اصلی از سرآیند می‌آید
+      const viaTls = new Client();
+      viaTls.remoteIp = '196.51.100.10';
+      viaTls.forwardedProto = 'https';
+      await viaTls.get('/login');
+      const res = await viaTls.post('/login', { username: 'admin', password: 'Admin@12345' });
+      expect(res.status).toBe(303);
+      expect(res.headers.getSetCookie().join(';')).toContain('Secure');
+
+      // فقط آخرین پرش ملاک است؛ مقدار جعلی اول کارساز نیست
+      const spoofed = new Client();
+      spoofed.remoteIp = '196.51.100.11';
+      spoofed.forwardedProto = 'https, http';
+      await spoofed.get('/login');
+      const plain = await spoofed.post('/login', { username: 'operator', password: 'Operator@12345' });
+      expect(plain.status).toBe(303);
+      expect(plain.headers.getSetCookie().join(';')).not.toContain('Secure');
+    } finally {
+      config.trustProxy = before;
+    }
+  });
+
+  test('بدون TRUST_PROXY، X-Forwarded-Proto کوکی نشست را Secure نمی‌کند', async () => {
+    const before = config.trustProxy;
+    config.trustProxy = false;
+    try {
+      const spoofed = new Client();
+      spoofed.remoteIp = '196.51.100.12';
+      spoofed.forwardedProto = 'https';
+      await spoofed.get('/login');
+      const res = await spoofed.post('/login', { username: 'viewer', password: 'Viewer@12345' });
+      expect(res.status).toBe(303);
+      expect(res.headers.getSetCookie().join(';')).not.toContain('Secure');
+    } finally {
+      config.trustProxy = before;
+    }
+  });
+
   test('X-Forwarded-For جعلی دامنهٔ قفل IP را عوض نمی‌کند', async () => {
     const attacker = new Client();
     attacker.remoteIp = '198.51.100.30';

@@ -316,8 +316,17 @@ export function setSessionCookie(res: Response, token: string, maxAge: number, s
   res.headers.append('set-cookie', sessionCookie(token, maxAge, secure));
 }
 
+/**
+ * آدرس امن. پروتکل درخواست ملاک اول است. پشت reverse proxy با TLS، برنامه
+ * درخواست `http` می‌گیرد؛ در این حالت فقط با `TRUST_PROXY=true` سرآیند
+ * `X-Forwarded-Proto` ملاک است و آخرین پرش خوانده می‌شود، چون همان را proxy
+ * مطمئن نوشته و مقدارهای قبلی را کاربر می‌تواند جعل کند.
+ */
 export function isSecure(req: Request): boolean {
-  return new URL(req.url).protocol === 'https:';
+  if (new URL(req.url).protocol === 'https:') return true;
+  if (!config.trustProxy) return false;
+  const proto = (req.headers.get('x-forwarded-proto') ?? '').split(',').pop()?.trim().toLowerCase();
+  return proto === 'https';
 }
 
 export function requireUser(ctx: Ctx): UserRow {
