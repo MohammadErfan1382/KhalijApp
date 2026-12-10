@@ -146,6 +146,40 @@ describe('حساب‌ها و ورود', () => {
     }
   });
 
+  test('با دو proxy پشت سر هم، TRUST_PROXY_HOPS=2 دامنهٔ قفل را جدا نگه می‌دارد', async () => {
+    const beforeProxy = config.trustProxy;
+    const beforeHops = config.trustProxyHops;
+    config.trustProxy = true;
+    config.trustProxyHops = 2;
+    try {
+      const attacker = new Client();
+      attacker.remoteIp = '127.0.0.1';
+      await attacker.get('/login');
+      for (let i = 0; i < 20; i += 1) {
+        // قالب زنجیره: مقدار جعلی کاربر، IP واقعی کاربر، آدرس proxy اول
+        attacker.forwardedFor = `10.0.0.${i}, 198.51.100.30, 172.16.0.5`;
+        await attacker.post('/login', { username: `ghost${i}`, password: 'wrong-password' });
+      }
+
+      const sameRealIp = new Client();
+      sameRealIp.remoteIp = '127.0.0.1';
+      sameRealIp.forwardedFor = '203.0.113.9, 198.51.100.30, 172.16.0.5';
+      await sameRealIp.get('/login');
+      const blocked = await sameRealIp.post('/login', { username: 'admin', password: 'Admin@12345' });
+      expect(blocked.status).toBe(200);
+      expect(blocked.text).toContain('بیش از حد مجاز');
+
+      const otherRealIp = new Client();
+      otherRealIp.remoteIp = '127.0.0.1';
+      otherRealIp.forwardedFor = '203.0.113.9, 192.0.2.55, 172.16.0.5';
+      await otherRealIp.get('/login');
+      expect((await otherRealIp.post('/login', { username: 'admin', password: 'Admin@12345' })).status).toBe(303);
+    } finally {
+      config.trustProxy = beforeProxy;
+      config.trustProxyHops = beforeHops;
+    }
+  });
+
   test('X-Forwarded-For جعلی دامنهٔ قفل IP را عوض نمی‌کند', async () => {
     const attacker = new Client();
     attacker.remoteIp = '198.51.100.30';

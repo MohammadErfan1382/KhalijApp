@@ -9,6 +9,8 @@ export type Config = {
   defaultDisplayCurrency: string;
   allowCrossCurrencyTransferRoutes: boolean;
   trustProxy: boolean;
+  /** تعداد proxyهای مطمئن پشت سر هم؛ پرش درست در X-Forwarded-For از راست شمرده می‌شود */
+  trustProxyHops: number;
   sms: { url: string; apiKey: string; sender: string; configured: boolean };
   google: { clientId: string; clientSecret: string; redirectUri: string; configured: boolean };
   isTest: boolean;
@@ -41,6 +43,7 @@ export function loadConfig(): Config {
     defaultDisplayCurrency: env('DEFAULT_DISPLAY_CURRENCY', 'تومان'),
     allowCrossCurrencyTransferRoutes: bool('ALLOW_CROSS_CURRENCY_TRANSFER_ROUTES', false),
     trustProxy: bool('TRUST_PROXY', false),
+    trustProxyHops: Math.min(10, Math.max(1, Number(env('TRUST_PROXY_HOPS', '1')) || 1)),
     sms: { url: smsUrl, apiKey: smsKey, sender: env('SMS_SENDER'), configured: Boolean(smsUrl && smsKey) },
     google: {
       clientId: googleId,
