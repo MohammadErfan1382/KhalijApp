@@ -288,6 +288,74 @@ export function recordLoginBlocked(input: { username: string; ip: string | null;
 const OTP_TTL_MS = 5 * 60_000;
 const OTP_MAX_ATTEMPTS = 5;
 
+// محدودسازی درخواست و بررسی کد در بازهٔ ۱۵ دقیقه؛ قفل رمز این مسیر را نمی‌پوشاند.
+export const OTP_MAX_REQUESTS_PER_MOBILE = 3;
+export const OTP_MAX_REQUESTS_PER_IP = 10;
+export const OTP_MAX_FAILURES_PER_MOBILE = 10;
+export const OTP_MAX_FAILURES_PER_IP = 20;
+const OTP_WINDOW_MS = 15 * 60_000;
+
+export type OtpLimit = { limited: false } | { limited: true; scope: 'mobile' | 'ip'; minutesLeft: number };
+
+/**
+ * شمارش رویدادهای کد یک‌بارمصرف برای یک شماره و یک IP در پنجرهٔ زمانی.
+ * منبع همان جدول حسابرسی است؛ جدول جدا لازم نیست. آدرس loopback و نامشخص
+ * دامنه نمی‌سازد (مانند قفل رمز)، وگرنه پشت proxy همه با هم محدود می‌شدند.
+ */
+function countOtpEvents(action: string, mobile: string, ip: string | null, since: string) {
+  const byMobile =
+    db()
+      .query<FailureRow, [string, string, string]>(
+        `SELECT COUNT(*) AS c, MAX(at) AS last FROM audit_event
+         WHERE action = ? AND at >= ? AND json_extract(details, '$.mobile') = ?`,
+      )
+      .get(action, since, mobile) ?? { c: 0, last: null };
+  const byIp = isLockableIp(ip)
+    ? (db()
+        .query<FailureRow, [string, string, string]>(
+          `SELECT COUNT(*) AS c, MAX(at) AS last FROM audit_event WHERE action = ? AND at >= ? AND ip = ?`,
+        )
+        .get(action, since, ip) ?? { c: 0, last: null })
+    : { c: 0, last: null };
+  return { byMobile, byIp };
+}
+
+function otpLimit(
+  action: string,
+  mobileRaw: string,
+  ip: string | null,
+  maxMobile: number,
+  maxIp: number,
+): OtpLimit {
+  const since = new Date(Date.now() - OTP_WINDOW_MS).toISOString();
+  const { byMobile, byIp } = countOtpEvents(action, normalizeMobile(mobileRaw), ip, since);
+  const scopes: { scope: 'mobile' | 'ip'; row: FailureRow; max: number }[] = [
+    { scope: 'mobile', row: byMobile, max: maxMobile },
+    { scope: 'ip', row: byIp, max: maxIp },
+  ];
+  for (const { scope, row, max } of scopes) {
+    if (row.c < max || !row.last) continue;
+    const leftMs = new Date(row.last).getTime() + OTP_WINDOW_MS - Date.now();
+    if (leftMs > 0) return { limited: true, scope, minutesLeft: Math.max(1, Math.ceil(leftMs / 60_000)) };
+  }
+  return { limited: false };
+}
+
+/** سقف درخواست کد: ۳ بار برای یک شماره و ۱۰ بار از یک IP در ۱۵ دقیقه */
+export function otpRequestLimit(mobile: string, ip: string | null): OtpLimit {
+  return otpLimit('auth.otp_requested', mobile, ip, OTP_MAX_REQUESTS_PER_MOBILE, OTP_MAX_REQUESTS_PER_IP);
+}
+
+/** سقف بررسی ناموفق کد: ۱۰ بار برای یک شماره و ۲۰ بار از یک IP در ۱۵ دقیقه */
+export function otpVerifyLimit(mobile: string, ip: string | null): OtpLimit {
+  return otpLimit('auth.otp_failed', mobile, ip, OTP_MAX_FAILURES_PER_MOBILE, OTP_MAX_FAILURES_PER_IP);
+}
+
+function otpLimitMessage(scope: 'mobile' | 'ip', minutesLeft: number): string {
+  const target = scope === 'mobile' ? 'این شماره' : 'این IP';
+  return `تعداد تلاش برای ${target} بیش از حد مجاز است؛ ${minutesLeft} دقیقه دیگر تلاش کنید.`;
+}
+
 function hashCode(code: string): string {
   return new Bun.CryptoHasher('sha256').update(code).digest('hex');
 }
@@ -299,9 +367,11 @@ export type OtpResult = {
   error?: string;
 };
 
-export async function requestOtp(mobileRaw: string): Promise<OtpResult> {
+export async function requestOtp(mobileRaw: string, ip: string | null = null): Promise<OtpResult> {
   const mobile = normalizeMobile(mobileRaw);
   if (!/^\+?\d{10,15}$/.test(mobile)) throw new AuthError('mobile', 'شماره موبایل معتبر نیست.');
+  const limit = otpRequestLimit(mobile, ip);
+  if (limit.limited) throw new AuthError('otp', otpLimitMessage(limit.scope, limit.minutesLeft));
   const code = String(Math.floor(100000 + Math.random() * 900000));
   const ts = now();
   db().run('UPDATE otp_code SET consumed_at = ? WHERE mobile = ? AND consumed_at IS NULL', [ts, mobile]);
@@ -309,7 +379,7 @@ export async function requestOtp(mobileRaw: string): Promise<OtpResult> {
     'INSERT INTO otp_code (mobile, code_hash, expires_at, created_at) VALUES (?, ?, ?, ?)',
     [mobile, hashCode(code), new Date(Date.now() + OTP_TTL_MS).toISOString(), ts],
   );
-  audit({ actorId: null, action: 'auth.otp_requested', entityKind: 'mobile', method: 'mobile', details: { mobile } });
+  audit({ actorId: null, action: 'auth.otp_requested', entityKind: 'mobile', method: 'mobile', details: { mobile }, ip });
   if (config.sms.configured) {
     try {
       const res = await fetch(config.sms.url, {
@@ -327,9 +397,11 @@ export async function requestOtp(mobileRaw: string): Promise<OtpResult> {
   return { channel: 'simulator', sent: true, devCode: code };
 }
 
-export function verifyOtp(mobileRaw: string, codeRaw: string): { user: UserRow; isNew: boolean } {
+export function verifyOtp(mobileRaw: string, codeRaw: string, ip: string | null = null): { user: UserRow; isNew: boolean } {
   const mobile = normalizeMobile(mobileRaw);
   const code = String(codeRaw ?? '').replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).trim();
+  const limit = otpVerifyLimit(mobile, ip);
+  if (limit.limited) throw new AuthError('otp', otpLimitMessage(limit.scope, limit.minutesLeft));
   const row = db()
     .query<{ id: number; code_hash: string; attempts: number; expires_at: string }, [string]>(
       'SELECT id, code_hash, attempts, expires_at FROM otp_code WHERE mobile = ? AND consumed_at IS NULL ORDER BY id DESC LIMIT 1',
@@ -340,7 +412,12 @@ export function verifyOtp(mobileRaw: string, codeRaw: string): { user: UserRow; 
   if (new Date(row.expires_at).getTime() <= Date.now()) throw new AuthError('otp', 'کد منقضی شده است.');
   if (row.code_hash !== hashCode(code)) {
     db().run('UPDATE otp_code SET attempts = attempts + 1 WHERE id = ?', [row.id]);
-    throw new AuthError('otp', 'کد وارد شده صحیح نیست.');
+    audit({ actorId: null, action: 'auth.otp_failed', entityKind: 'mobile', method: 'mobile', details: { mobile }, ip });
+    const after = otpVerifyLimit(mobile, ip);
+    throw new AuthError(
+      'otp',
+      after.limited ? otpLimitMessage(after.scope, after.minutesLeft) : 'کد وارد شده صحیح نیست.',
+    );
   }
   db().run('UPDATE otp_code SET consumed_at = ? WHERE id = ?', [now(), row.id]);
   const existing = findUserByMobile(mobile) ?? findByIdentity('mobile', mobile);

@@ -130,7 +130,7 @@ export function registerAuthRoutes(): void {
     const mobile = formString(ctx, 'mobile');
     const next = safeNext(formString(ctx, 'next'));
     try {
-      const result = await requestOtp(mobile);
+      const result = await requestOtp(mobile, ctx.ip);
       if (!result.sent) return loginPage(ctx, { error: result.error ?? 'ارسال کد ناموفق بود.', next });
       return loginPage(ctx, { next, otpMobile: normalizeMobile(mobile), otpCode: result.devCode });
     } catch (e) {
@@ -143,7 +143,7 @@ export function registerAuthRoutes(): void {
     const code = formString(ctx, 'code');
     const next = safeNext(formString(ctx, 'next'));
     try {
-      const { user, isNew } = verifyOtp(mobile, code);
+      const { user, isNew } = verifyOtp(mobile, code, ctx.ip);
       const session = createSession(user.id, ctx.ip, ctx.req.headers.get('user-agent'));
       audit({ actorId: user.id, action: 'auth.login', method: 'mobile', details: { isNew }, ip: ctx.ip });
       const res = redirect(next, { notice: 'ورود با موبایل انجام شد.' });

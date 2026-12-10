@@ -356,6 +356,87 @@ describe('حساب‌ها و ورود', () => {
     expect((await client.get('/api/me')).status).toBe(200);
   });
 
+  test('درخواست پیاپی کد برای یک شماره محدود می‌شود', async () => {
+    const client = new Client();
+    client.remoteIp = '198.51.100.71';
+    await client.get('/login');
+    for (let i = 0; i < 3; i += 1) {
+      const ok = await client.post('/login/mobile/request', { mobile: '+989121110001' });
+      expect(ok.status).toBe(200);
+      expect(extractOtp(ok.text)).toMatch(/^\d{6}$/);
+    }
+    const blocked = await client.post('/login/mobile/request', { mobile: '+989121110001' });
+    expect(blocked.status).toBe(200);
+    expect(blocked.text).toContain('برای این شماره بیش از حد مجاز');
+
+    // همان IP برای شمارهٔ دیگر هنوز می‌تواند کد بگیرد
+    const otherMobile = await client.post('/login/mobile/request', { mobile: '+989121110002' });
+    expect(extractOtp(otherMobile.text)).toMatch(/^\d{6}$/);
+  });
+
+  test('درخواست کد از یک IP برای شماره‌های مختلف محدود می‌شود', async () => {
+    const client = new Client();
+    client.remoteIp = '198.51.100.72';
+    await client.get('/login');
+    for (let i = 0; i < 10; i += 1) {
+      const ok = await client.post('/login/mobile/request', { mobile: `+9891212${String(10000 + i)}` });
+      expect(ok.status).toBe(200);
+      expect(extractOtp(ok.text)).toMatch(/^\d{6}$/);
+    }
+    const blocked = await client.post('/login/mobile/request', { mobile: '+989121390000' });
+    expect(blocked.status).toBe(200);
+    expect(blocked.text).toContain('برای این IP بیش از حد مجاز');
+
+    // IP دیگر برای همان شماره آزاد است
+    const otherIp = new Client();
+    otherIp.remoteIp = '198.51.100.79';
+    await otherIp.get('/login');
+    expect(extractOtp((await otherIp.post('/login/mobile/request', { mobile: '+989121390000' })).text)).toMatch(/^\d{6}$/);
+  });
+
+  test('بررسی ناموفق کد برای یک شماره محدود می‌شود', async () => {
+    const client = new Client();
+    client.remoteIp = '198.51.100.73';
+    await client.get('/login');
+    const mobile = '+989121120001';
+    // هر کد ۵ تلاش دارد؛ با سه درخواست مجاز، ۱۰ شکست برای شماره پر می‌شود
+    for (let round = 0; round < 2; round += 1) {
+      const page = await client.post('/login/mobile/request', { mobile });
+      expect(extractOtp(page.text)).toMatch(/^\d{6}$/);
+      for (let i = 0; i < 5; i += 1) {
+        expect((await client.post('/login/mobile/verify', { mobile, code: '000000' })).status).toBe(200);
+      }
+    }
+    expect(extractOtp((await client.post('/login/mobile/request', { mobile })).text)).toMatch(/^\d{6}$/);
+    const blocked = await client.post('/login/mobile/verify', { mobile, code: '000000' });
+    expect(blocked.status).toBe(200);
+    expect(blocked.text).toContain('برای این شماره بیش از حد مجاز');
+
+    // شمارهٔ دیگر از همان IP هنوز می‌تواند بررسی کند (سقف IP پر نشده)
+    const other = '+989121120002';
+    const page = await client.post('/login/mobile/request', { mobile: other });
+    const code = extractOtp(page.text);
+    expect((await client.post('/login/mobile/verify', { mobile: other, code })).status).toBe(200);
+  });
+
+  test('بررسی ناموفق کد از یک IP برای شماره‌های مختلف محدود می‌شود', async () => {
+    const client = new Client();
+    client.remoteIp = '198.51.100.74';
+    await client.get('/login');
+    for (let i = 0; i < 4; i += 1) {
+      const mobile = `+9891213${String(10000 + i)}`;
+      expect(extractOtp((await client.post('/login/mobile/request', { mobile })).text)).toMatch(/^\d{6}$/);
+      for (let j = 0; j < 5; j += 1) {
+        await client.post('/login/mobile/verify', { mobile, code: '000000' });
+      }
+    }
+    const mobile = '+989121390099';
+    expect(extractOtp((await client.post('/login/mobile/request', { mobile })).text)).toMatch(/^\d{6}$/);
+    const blocked = await client.post('/login/mobile/verify', { mobile, code: '000000' });
+    expect(blocked.status).toBe(200);
+    expect(blocked.text).toContain('برای این IP بیش از حد مجاز');
+  });
+
   test('ورود با گوگل (شبیه‌ساز) به همان حساب کاربر متصل می‌شود', async () => {
     const admin = await login('admin', 'Admin@12345');
     const created = await admin.postFollow('/admin/users', {
