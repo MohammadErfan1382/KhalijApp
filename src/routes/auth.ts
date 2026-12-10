@@ -8,7 +8,10 @@ import {
   findByIdentity,
   findUserByUsername,
   googleAuthUrl,
+  loginLock,
   normalizeMobile,
+  normalizeUsername,
+  recordLoginBlocked,
   requestNewAccount,
   requestOtp,
   revokeSession,
@@ -25,6 +28,10 @@ function safeNext(raw: string): string {
   const v = raw.trim();
   if (!v.startsWith('/') || v.startsWith('//')) return '/';
   return v;
+}
+
+function lockMessage(minutes: number): string {
+  return `تلاش‌های ناموفق ورود بیش از حد مجاز است. ${minutes} دقیقه دیگر دوباره تلاش کنید.`;
 }
 
 function loginPage(ctx: Ctx, opts: { error?: string; next?: string; otpMobile?: string; otpCode?: string } = {}): Response {
@@ -86,10 +93,25 @@ export function registerAuthRoutes(): void {
     const username = formString(ctx, 'username');
     const password = formString(ctx, 'password');
     const next = safeNext(formString(ctx, 'next'));
+    const locked = loginLock(username, ctx.ip);
+    if (locked.locked) {
+      recordLoginBlocked({ username, ip: ctx.ip, scope: locked.scope });
+      return loginPage(ctx, { error: lockMessage(locked.minutesLeft), next });
+    }
     const user = findUserByUsername(username);
     if (!user || !(await verifyPassword(password, user.password_hash))) {
-      audit({ actorId: user?.id ?? null, action: 'auth.login_failed', method: 'password', details: { username }, ip: ctx.ip });
-      return loginPage(ctx, { error: 'نام کاربری یا رمز عبور نادرست است.', next });
+      audit({
+        actorId: user?.id ?? null,
+        action: 'auth.login_failed',
+        method: 'password',
+        details: { username: normalizeUsername(username) },
+        ip: ctx.ip,
+      });
+      const after = loginLock(username, ctx.ip);
+      return loginPage(ctx, {
+        error: after.locked ? lockMessage(after.minutesLeft) : 'نام کاربری یا رمز عبور نادرست است.',
+        next,
+      });
     }
     try {
       ensureLoginAllowed(user);

@@ -10,7 +10,7 @@ const staticRoot = `${process.cwd()}/public`;
 const server = Bun.serve({
   port: config.port,
   hostname: '127.0.0.1',
-  async fetch(req) {
+  async fetch(req, server) {
     const url = new URL(req.url);
     if (url.pathname.startsWith('/static/')) {
       const name = url.pathname.slice('/static/'.length);
@@ -21,7 +21,7 @@ const server = Bun.serve({
         headers: { 'cache-control': 'public, max-age=300', 'content-type': name.endsWith('.css') ? 'text/css; charset=utf-8' : 'application/octet-stream' },
       });
     }
-    return handle(req);
+    return handle(req, server.requestIP(req)?.address ?? null);
   },
 });
 

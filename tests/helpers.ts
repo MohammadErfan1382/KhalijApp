@@ -9,15 +9,20 @@ export type Result = { status: number; text: string; location: string | null; he
 export class Client {
   cookies = new Map<string, string>();
   csrf = '';
+  /** IP واقعی اتصال برای آزمون محدودسازی تلاش ورود (پیش‌فرض: نامشخص) */
+  remoteIp: string | null = null;
+  /** سرآیند جعلی X-Forwarded-For برای آزمون مقاومت در برابر جعل */
+  forwardedFor = '';
 
   async req(method: string, path: string, body?: FormData): Promise<Result> {
     const headers: Record<string, string> = {};
+    if (this.forwardedFor) headers['x-forwarded-for'] = this.forwardedFor;
     if (this.cookies.size > 0) {
       headers.cookie = Array.from(this.cookies.entries())
         .map(([k, v]) => `${k}=${v}`)
         .join('; ');
     }
-    const res = await handle(new Request(BASE + path, { method, headers, body }));
+    const res = await handle(new Request(BASE + path, { method, headers, body }), this.remoteIp);
     const setCookies = res.headers.getSetCookie();
     for (const c of setCookies) {
       const pair = c.split(';')[0] ?? '';

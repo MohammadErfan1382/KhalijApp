@@ -5,6 +5,7 @@ import { MoneyError } from './money';
 import { WorkflowError } from './workflow';
 import { audit } from './audit';
 import { renderErrorPage } from './ui';
+import { config } from './config';
 
 export class HttpError extends Error {
   status: number;
@@ -122,12 +123,20 @@ export function clearSessionCookie(): string {
   return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
 }
 
-export function clientIp(req: Request): string {
-  return req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || req.headers.get('cf-connecting-ip') || 'local';
+/**
+ * IP مؤثر درخواست. سرآیندهای proxy فقط با `TRUST_PROXY=true` معتبرند؛
+ * وگرنه IP واقعی اتصال (که سرور گزارش می‌کند) استفاده می‌شود تا جعل سرآیند
+ * دامنهٔ قفل ورود و سابقهٔ حسابرسی را عوض نکند.
+ */
+export function clientIp(req: Request, remoteIp: string | null = null): string {
+  const peer = remoteIp?.trim() || 'local';
+  if (!config.trustProxy) return peer;
+  const forwarded = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+  return forwarded || req.headers.get('cf-connecting-ip') || peer;
 }
 
 /** مسیریابی و اجرای درخواست؛ همه دسترسی‌ها سمت سرور اعمال می‌شوند (D-09) */
-export async function handleRequest(req: Request): Promise<Response> {
+export async function handleRequest(req: Request, remoteIp: string | null = null): Promise<Response> {
   const url = new URL(req.url);
   const cookies = parseCookies(req);
   const method = req.method.toUpperCase();
@@ -135,6 +144,7 @@ export async function handleRequest(req: Request): Promise<Response> {
 
   const match = routes.find((r) => r.method === method && r.regex.test(path));
   const extraCookies: string[] = [];
+  const ip = clientIp(req, remoteIp);
 
   let user: UserRow | null = null;
   let session: SessionRow | null = null;
@@ -198,7 +208,7 @@ export async function handleRequest(req: Request): Promise<Response> {
   if (method !== 'GET' && method !== 'HEAD') {
     const token = String(form.get('_csrf') ?? '');
     if (!token || token !== csrfExpected) {
-      audit({ actorId: user?.id ?? null, action: 'csrf.rejected', entityKind: 'request', method, reason: path, ip: clientIp(req) });
+      audit({ actorId: user?.id ?? null, action: 'csrf.rejected', entityKind: 'request', method, reason: path, ip });
       return match.json
         ? json({ error: 'توکن امنیتی نامعتبر است.' }, 403)
         : html(
@@ -216,7 +226,7 @@ export async function handleRequest(req: Request): Promise<Response> {
     session,
     csrf: csrfExpected,
     form,
-    ip: clientIp(req),
+    ip,
     json: match.json,
     query: (key: string) => url.searchParams.get(key) ?? '',
     qint: (key: string) => {

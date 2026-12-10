@@ -35,6 +35,100 @@ describe('حساب‌ها و ورود', () => {
     expect(auditActions()).toContain('auth.login_failed');
   });
 
+  test('پنج شکست پیاپی ورود، ورود با رمز صحیح را موقتاً قفل می‌کند', async () => {
+    const client = new Client();
+    await client.get('/login');
+    for (let i = 0; i < 4; i += 1) {
+      const res = await client.post('/login', { username: 'admin', password: 'wrong-password' });
+      expect(res.text).toContain('نادرست');
+    }
+    const fifth = await client.post('/login', { username: 'admin', password: 'wrong-password' });
+    expect(fifth.text).toContain('بیش از حد مجاز');
+
+    const correct = await client.post('/login', { username: 'admin', password: 'Admin@12345' });
+    expect(correct.status).toBe(200);
+    expect(correct.text).toContain('بیش از حد مجاز');
+    expect((await client.get('/api/me')).status).toBe(303);
+    expect(auditActions()).toContain('auth.login_blocked');
+  });
+
+  test('قفل بر پایهٔ نام کاربری است و کاربر دیگر از همان IP قفل نمی‌شود', async () => {
+    const attacker = new Client();
+    attacker.remoteIp = '203.0.113.9';
+    await attacker.get('/login');
+    for (let i = 0; i < 5; i += 1) {
+      await attacker.post('/login', { username: 'admin', password: 'wrong-password' });
+    }
+
+    const other = new Client();
+    other.remoteIp = '203.0.113.9';
+    await other.get('/login');
+    const ok = await other.post('/login', { username: 'operator', password: 'Operator@12345' });
+    expect(ok.status).toBe(303);
+  });
+
+  test('شکست‌های پیاپی از یک IP، ورود هر کاربری را از آن IP قفل می‌کند', async () => {
+    const attacker = new Client();
+    attacker.remoteIp = '198.51.100.7';
+    await attacker.get('/login');
+    for (let i = 0; i < 20; i += 1) {
+      await attacker.post('/login', { username: `ghost${i}`, password: 'wrong-password' });
+    }
+
+    const victim = new Client();
+    victim.remoteIp = '198.51.100.7';
+    await victim.get('/login');
+    const blocked = await victim.post('/login', { username: 'admin', password: 'Admin@12345' });
+    expect(blocked.status).toBe(200);
+    expect(blocked.text).toContain('بیش از حد مجاز');
+    expect((await victim.get('/api/me')).status).toBe(303);
+
+    const elsewhere = new Client();
+    elsewhere.remoteIp = '192.0.2.55';
+    await elsewhere.get('/login');
+    const ok = await elsewhere.post('/login', { username: 'admin', password: 'Admin@12345' });
+    expect(ok.status).toBe(303);
+  });
+
+  test('X-Forwarded-For جعلی دامنهٔ قفل IP را عوض نمی‌کند', async () => {
+    const attacker = new Client();
+    attacker.remoteIp = '198.51.100.30';
+    await attacker.get('/login');
+    for (let i = 0; i < 20; i += 1) {
+      attacker.forwardedFor = `10.0.0.${i}`;
+      await attacker.post('/login', { username: `ghost${i}`, password: 'wrong-password' });
+    }
+
+    const sameIpNewHeader = new Client();
+    sameIpNewHeader.remoteIp = '198.51.100.30';
+    sameIpNewHeader.forwardedFor = '10.9.9.9';
+    await sameIpNewHeader.get('/login');
+    const blocked = await sameIpNewHeader.post('/login', { username: 'admin', password: 'Admin@12345' });
+    expect(blocked.status).toBe(200);
+    expect(blocked.text).toContain('بیش از حد مجاز');
+
+    const otherIpSpoofed = new Client();
+    otherIpSpoofed.remoteIp = '192.0.2.77';
+    otherIpSpoofed.forwardedFor = '198.51.100.30';
+    await otherIpSpoofed.get('/login');
+    const ok = await otherIpSpoofed.post('/login', { username: 'admin', password: 'Admin@12345' });
+    expect(ok.status).toBe(303);
+  });
+
+  test('تلاش‌های تکراری در حالت قفل، جدول حسابرسی را پر نمی‌کنند', async () => {
+    const client = new Client();
+    client.remoteIp = '203.0.113.44';
+    await client.get('/login');
+    for (let i = 0; i < 5; i += 1) {
+      await client.post('/login', { username: 'admin', password: 'wrong-password' });
+    }
+    for (let i = 0; i < 10; i += 1) {
+      await client.post('/login', { username: 'admin', password: 'Admin@12345' });
+    }
+    const blocked = auditActions().filter((a) => a === 'auth.login_blocked');
+    expect(blocked.length).toBe(1);
+  });
+
   test('ورود با موبایل و کد یک‌بارمصرف با دعوت‌نامه (شبیه‌ساز پیامک)', async () => {
     const admin = await login('admin', 'Admin@12345');
     const invite = await admin.postFollow('/admin/invitations', {

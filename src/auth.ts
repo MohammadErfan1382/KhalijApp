@@ -197,6 +197,79 @@ export function ensureLoginAllowed(user: UserRow): void {
   }
 }
 
+// ---------------- محدودسازی تلاش ورود با رمز ----------------
+export const LOGIN_MAX_FAILURES_PER_USER = 5;
+export const LOGIN_MAX_FAILURES_PER_IP = 20;
+const LOGIN_FAILURE_WINDOW_MS = 15 * 60_000;
+const LOGIN_LOCK_MS = 15 * 60_000;
+
+export type LoginLock = { locked: false } | { locked: true; minutesLeft: number; scope: 'username' | 'ip' };
+
+export function normalizeUsername(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+type FailureRow = { c: number; last: string | null };
+
+function countFailures(scope: 'username' | 'ip', value: string, since: string): FailureRow {
+  const sql =
+    scope === 'username'
+      ? `SELECT COUNT(*) AS c, MAX(at) AS last FROM audit_event
+         WHERE action = 'auth.login_failed' AND at >= ? AND json_extract(details, '$.username') = ?`
+      : `SELECT COUNT(*) AS c, MAX(at) AS last FROM audit_event
+         WHERE action = 'auth.login_failed' AND at >= ? AND ip = ?`;
+  return db().query<FailureRow, [string, string]>(sql).get(since, value) ?? { c: 0, last: null };
+}
+
+/**
+ * قفل موقت پس از تکرار شکست ورود با رمز؛ بر پایهٔ نام کاربری و IP.
+ * منبع شمارش، همان رویدادهای `auth.login_failed` در جدول حسابرسی است؛ جدول جدا لازم نیست.
+ */
+export function loginLock(usernameRaw: string, ip: string | null): LoginLock {
+  const since = new Date(Date.now() - LOGIN_FAILURE_WINDOW_MS).toISOString();
+  const byUser = countFailures('username', normalizeUsername(usernameRaw), since);
+  const byIp = ip ? countFailures('ip', ip, since) : { c: 0, last: null };
+  const scopes: { scope: 'username' | 'ip'; row: FailureRow; max: number }[] = [
+    { scope: 'username', row: byUser, max: LOGIN_MAX_FAILURES_PER_USER },
+    { scope: 'ip', row: byIp, max: LOGIN_MAX_FAILURES_PER_IP },
+  ];
+  for (const { scope, row, max } of scopes) {
+    if (row.c < max || !row.last) continue;
+    const leftMs = new Date(row.last).getTime() + LOGIN_LOCK_MS - Date.now();
+    if (leftMs > 0) return { locked: true, scope, minutesLeft: Math.max(1, Math.ceil(leftMs / 60_000)) };
+  }
+  return { locked: false };
+}
+
+const LOGIN_BLOCKED_LOG_WINDOW_MS = 5 * 60_000;
+
+/**
+ * ثبت قفل در حسابرسی، حداکثر یک بار در هر پنج دقیقه برای هر دامنه (نام کاربری یا IP).
+ * تلاش‌های تکراری در حالت قفل صفحهٔ خطا می‌گیرند ولی سابقه را پر نمی‌کنند.
+ */
+export function recordLoginBlocked(input: { username: string; ip: string | null; scope: 'username' | 'ip' }): void {
+  const username = normalizeUsername(input.username);
+  const value = input.scope === 'username' ? username : (input.ip ?? '');
+  if (!value) return;
+  const since = new Date(Date.now() - LOGIN_BLOCKED_LOG_WINDOW_MS).toISOString();
+  const sql =
+    input.scope === 'username'
+      ? `SELECT COUNT(*) AS c FROM audit_event
+         WHERE action = 'auth.login_blocked' AND at >= ? AND json_extract(details, '$.scope') = 'username'
+           AND json_extract(details, '$.username') = ?`
+      : `SELECT COUNT(*) AS c FROM audit_event
+         WHERE action = 'auth.login_blocked' AND at >= ? AND json_extract(details, '$.scope') = 'ip' AND ip = ?`;
+  const seen = db().query<{ c: number }, [string, string]>(sql).get(since, value);
+  if ((seen?.c ?? 0) > 0) return;
+  audit({
+    actorId: null,
+    action: 'auth.login_blocked',
+    method: 'password',
+    details: { username, scope: input.scope },
+    ip: input.ip,
+  });
+}
+
 // ---------------- کد یک‌بارمصرف ----------------
 const OTP_TTL_MS = 5 * 60_000;
 const OTP_MAX_ATTEMPTS = 5;

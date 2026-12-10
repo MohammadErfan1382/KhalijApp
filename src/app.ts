@@ -22,7 +22,7 @@ export function registerRoutes(): void {
   registerApiRoutes();
 }
 
-export async function handle(req: Request): Promise<Response> {
+export async function handle(req: Request, remoteIp: string | null = null): Promise<Response> {
   registerRoutes();
-  return handleRequest(req);
+  return handleRequest(req, remoteIp);
 }

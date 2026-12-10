@@ -8,6 +8,7 @@ export type Config = {
   staleAfterMinutes: number;
   defaultDisplayCurrency: string;
   allowCrossCurrencyTransferRoutes: boolean;
+  trustProxy: boolean;
   sms: { url: string; apiKey: string; sender: string; configured: boolean };
   google: { clientId: string; clientSecret: string; redirectUri: string; configured: boolean };
   isTest: boolean;
@@ -39,6 +40,7 @@ export function loadConfig(): Config {
     staleAfterMinutes: Number(env('STALE_AFTER_MINUTES', '1440')),
     defaultDisplayCurrency: env('DEFAULT_DISPLAY_CURRENCY', 'تومان'),
     allowCrossCurrencyTransferRoutes: bool('ALLOW_CROSS_CURRENCY_TRANSFER_ROUTES', false),
+    trustProxy: bool('TRUST_PROXY', false),
     sms: { url: smsUrl, apiKey: smsKey, sender: env('SMS_SENDER'), configured: Boolean(smsUrl && smsKey) },
     google: {
       clientId: googleId,
