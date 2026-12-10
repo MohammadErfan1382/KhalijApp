@@ -11,12 +11,14 @@
     "seed": "bun run src/scripts/seed.ts",
     "reset": "bun run src/scripts/seed.ts --reset",
     "backup": "bun run src/scripts/backup.ts",
+    "browser:check": "bun run src/scripts/browserless.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
     "ci": "bun run typecheck && bun test"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",
+    "playwright-core": "^1.65.2",
     "typescript": "^7.0.2"
   }
 }

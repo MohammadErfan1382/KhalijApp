@@ -66,6 +66,25 @@ bun run dev            # http://127.0.0.1:3000
 | `TRUST_PROXY_HOPS` | `1` | تعداد proxyهای مطمئن پشت سر هم؛ IP مؤثر این تعداد پرش از راست زنجیرهٔ `X-Forwarded-For` خوانده می‌شود. اگر زنجیره کوتاه‌تر از این تعداد باشد، مقدارهای آن نادیده گرفته می‌شوند و IP اتصال (یا `CF-Connecting-IP`) ملاک است |
 | `SMS_PROVIDER_URL` / `SMS_API_KEY` / `SMS_SENDER` | خالی | سرویس پیامک؛ نبودنشان حالت شبیه‌ساز را فعال می‌کند |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URI` | خالی | ورود واقعی گوگل؛ نبودنشان حالت شبیه‌ساز را فعال می‌کند |
+| `BROWSERLESS_TOKEN` | خالی | توکن مرورگر مدیریت‌شده Browserless؛ نبودنش `browser:check` را با پیام روشن متوقف می‌کند |
+| `BROWSERLESS_ENDPOINT` | `wss://production-sfo.browserless.io` | نشانی WebSocket منطقه Browserless |
+
+## اتصال به مرورگر مدیریت‌شده Browserless
+
+یک گردش Playwright با اتصال CDP به مرورگر مدیریت‌شده Browserless وصل شده است؛ بقیه برنامه تغییری نکرده است. مرورگر محلی لازم نیست و Playwright فقط به‌عنوان ابزار توسعه (`playwright-core`) نصب می‌شود.
+
+```bash
+bun install                    # نصب وابستگی توسعه playwright-core
+cp .env.example .env           # سپس BROWSERLESS_TOKEN را از داشبورد Browserless پر کنید
+bun run browser:check          # باز کردن https://example.com/ با مرورگر Browserless
+bun run browser:check https://example.com   # یا هر نشانی عمومی دیگر
+```
+
+- توکن فقط از `BROWSERLESS_TOKEN` خوانده می‌شود و در مخزن، `.env.example`، لاگ یا نشانی چاپی نمی‌آید.
+- نشانی اتصال از `BROWSERLESS_ENDPOINT` (پیش‌فرض منطقه sfo) ساخته می‌شود و توکن در زمان اجرا به آن افزوده می‌شود.
+- اگر توکن تنظیم نشده باشد یا Browserless پاسخ ندهد، اسکریپت با کد خروج ۱ و پیام فارسی متوقف می‌شود.
+- نشانی هدف باید `http` یا `https` باشد؛ نشانی نامعتبر یا با پروتکل دیگر با پیام روشن رد می‌شود.
+- این گردش فقط بررسی سلامت اتصال است و در مسیر درخواست‌های برنامه قرار ندارد.
 
 ## قابلیت‌های تحویل‌شده
 
