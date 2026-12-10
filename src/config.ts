@@ -11,7 +11,6 @@ export type Config = {
   trustProxy: boolean;
   /** تعداد proxyهای مطمئن پشت سر هم؛ پرش درست در X-Forwarded-For از راست شمرده می‌شود */
   trustProxyHops: number;
-  browserless: { token: string; endpoint: string; configured: boolean };
   sms: { url: string; apiKey: string; sender: string; configured: boolean };
   google: { clientId: string; clientSecret: string; redirectUri: string; configured: boolean };
   isTest: boolean;
@@ -33,7 +32,6 @@ export function loadConfig(): Config {
   const smsKey = env('SMS_API_KEY');
   const googleId = env('GOOGLE_CLIENT_ID');
   const googleSecret = env('GOOGLE_CLIENT_SECRET');
-  const browserlessToken = env('BROWSERLESS_TOKEN');
   const appOrigin = env('APP_ORIGIN', `http://127.0.0.1:${env('PORT', '3000')}`);
   return {
     port: Number(env('PORT', '3000')),
@@ -46,11 +44,6 @@ export function loadConfig(): Config {
     allowCrossCurrencyTransferRoutes: bool('ALLOW_CROSS_CURRENCY_TRANSFER_ROUTES', false),
     trustProxy: bool('TRUST_PROXY', false),
     trustProxyHops: Math.min(10, Math.max(1, Number(env('TRUST_PROXY_HOPS', '1')) || 1)),
-    browserless: {
-      token: browserlessToken,
-      endpoint: env('BROWSERLESS_ENDPOINT', 'wss://production-sfo.browserless.io'),
-      configured: Boolean(browserlessToken),
-    },
     sms: { url: smsUrl, apiKey: smsKey, sender: env('SMS_SENDER'), configured: Boolean(smsUrl && smsKey) },
     google: {
       clientId: googleId,
@@ -63,13 +56,3 @@ export function loadConfig(): Config {
 }
 
 export const config: Config = loadConfig();
-
-/**
- * نشانی اتصال CDP به مرورگر مدیریت‌شده Browserless.
- * توکن فقط در زمان اجرا به نشانی افزوده می‌شود و نباید چاپ شود.
- */
-export function browserlessConnectionUrl(browserless: Config['browserless']): string {
-  const url = new URL(browserless.endpoint);
-  url.searchParams.set('token', browserless.token);
-  return url.toString();
-}

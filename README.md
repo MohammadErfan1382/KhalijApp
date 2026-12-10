@@ -77,13 +77,12 @@ bun run dev            # http://127.0.0.1:3000
 bun install                    # نصب وابستگی توسعه playwright-core
 cp .env.example .env           # سپس BROWSERLESS_TOKEN را از داشبورد Browserless پر کنید
 bun run browser:check          # باز کردن https://example.com/ با مرورگر Browserless
-bun run browser:check https://example.com   # یا هر نشانی عمومی دیگر
+bun run browser:check https://another.example/   # یا هر نشانی عمومی دیگر
 ```
 
 - توکن فقط از `BROWSERLESS_TOKEN` خوانده می‌شود و در مخزن، `.env.example`، لاگ یا نشانی چاپی نمی‌آید.
 - نشانی اتصال از `BROWSERLESS_ENDPOINT` (پیش‌فرض منطقه sfo) ساخته می‌شود و توکن در زمان اجرا به آن افزوده می‌شود.
 - اگر توکن تنظیم نشده باشد یا Browserless پاسخ ندهد، اسکریپت با کد خروج ۱ و پیام فارسی متوقف می‌شود.
-- نشانی هدف باید `http` یا `https` باشد؛ نشانی نامعتبر یا با پروتکل دیگر با پیام روشن رد می‌شود.
 - این گردش فقط بررسی سلامت اتصال است و در مسیر درخواست‌های برنامه قرار ندارد.
 
 ## قابلیت‌های تحویل‌شده
