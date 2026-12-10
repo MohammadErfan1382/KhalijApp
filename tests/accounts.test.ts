@@ -484,6 +484,54 @@ describe('حساب‌ها و ورود', () => {
     expect(blockedAgain.text).toContain('برای این شماره بیش از حد مجاز');
   });
 
+  test('پنجرهٔ ۱۵ دقیقه‌ای محدودیت کد از یک IP هم با گذشت زمان صفر می‌شود', async () => {
+    const client = new Client();
+    client.remoteIp = '198.51.100.76';
+    await client.get('/login');
+    const ip = '198.51.100.76';
+    const ipFailures = () =>
+      db()
+        .query<{ c: number }, [string, string]>(
+          `SELECT COUNT(*) AS c FROM audit_event WHERE action = 'auth.otp_failed' AND at >= ? AND ip = ?`,
+        )
+        .get(new Date(Date.now() - 15 * 60_000).toISOString(), ip)?.c ?? 0;
+    const failTenTimes = async (mobile: string) => {
+      for (let round = 0; round < 2; round += 1) {
+        expect(extractOtp((await client.post('/login/mobile/request', { mobile })).text)).toMatch(/^\d{6}$/);
+        for (let i = 0; i < 5; i += 1) {
+          await client.post('/login/mobile/verify', { mobile, code: '000000' });
+        }
+      }
+    };
+
+    // دو شماره، هر یک ده شکست: سقف ۲۰ شکست برای IP پر می‌شود
+    await failTenTimes('+989121140002');
+    await failTenTimes('+989121140003');
+    expect(ipFailures()).toBe(20);
+
+    const third = '+989121140004';
+    expect(extractOtp((await client.post('/login/mobile/request', { mobile: third })).text)).toMatch(/^\d{6}$/);
+    const overLimit = await client.post('/login/mobile/verify', { mobile: third, code: '000000' });
+    expect(overLimit.text).toContain('برای این IP بیش از حد مجاز');
+
+    // زمان رکوردهای همین IP ۱۶ دقیقه عقب می‌رود تا از پنجره بیرون بروند
+    db().run(
+      `UPDATE audit_event SET at = strftime('%Y-%m-%dT%H:%M:%fZ', at, '-16 minutes') WHERE ip = ?`,
+      [ip],
+    );
+    expect(ipFailures()).toBe(0);
+    const kept = db()
+      .query<{ c: number }, [string]>(`SELECT COUNT(*) AS c FROM audit_event WHERE action = 'auth.otp_failed' AND ip = ?`)
+      .get(ip)?.c;
+    expect(kept).toBe(20);
+
+    // همان IP دوباره می‌تواند بررسی کند
+    expect(extractOtp((await client.post('/login/mobile/request', { mobile: third })).text)).toMatch(/^\d{6}$/);
+    const afterWindow = await client.post('/login/mobile/verify', { mobile: third, code: '000000' });
+    expect(afterWindow.text).toContain('کد وارد شده صحیح نیست');
+    expect(afterWindow.text).not.toContain('بیش از حد مجاز');
+  });
+
   test('بررسی ناموفق کد از یک IP برای شماره‌های مختلف محدود می‌شود', async () => {
     const client = new Client();
     client.remoteIp = '198.51.100.74';
