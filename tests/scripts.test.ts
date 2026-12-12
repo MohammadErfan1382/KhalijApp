@@ -32,6 +32,22 @@ function faToAscii(text: string): string {
   return text.replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
 }
 
+/** دستورهای اجرایی (`run`) فایل workflow، به همان ترتیب */
+function ciSteps(): string[] {
+  return ciWorkflow
+    .split(/\r?\n/)
+    .map((line) => line.match(/^\s*run:\s*(.+)$/)?.[1]?.trim())
+    .filter((step): step is string => Boolean(step));
+}
+
+/** فقط بخش `## CI` از README */
+function readmeCiSection(): string {
+  const readme = readFileSync(join(root, 'README.md'), 'utf8');
+  const start = readme.indexOf('## CI');
+  const end = readme.indexOf('\n## ', start + 1);
+  return start === -1 ? '' : readme.slice(start, end === -1 ? undefined : end);
+}
+
 type Package = { scripts?: Record<string, string> };
 
 /** مسیرهای فایل داخل یک دستور را برمی‌گرداند، مثل `bun run src/seed.ts` */
@@ -75,5 +91,20 @@ describe('مستندات و CI', () => {
       if (numbers.length === 0) wrong.push(`${doc}: شمار آزمون‌ها نیامده است`);
     }
     expect(wrong).toEqual([]);
+  });
+
+  test('مرحله‌های ci.yml با فهرست مرحله‌های README یکی است', () => {
+    const steps = ciSteps();
+    expect(steps.length).toBeGreaterThan(0);
+    const section = readmeCiSection();
+    const problems: string[] = [];
+    let previous = -1;
+    for (const step of steps) {
+      const at = section.indexOf('`' + step + '`');
+      if (at === -1) problems.push(`در README نیست: ${step}`);
+      else if (at < previous) problems.push(`ترتیب مرحله در README جابه‌جا شده: ${step}`);
+      else previous = at;
+    }
+    expect(problems).toEqual([]);
   });
 });
