@@ -163,8 +163,6 @@ docs/                        تصمیم‌ها و بهره‌برداری
 
 بررسی نوع با TypeScript سخت‌گیرانه انجام می‌شود: `bun run typecheck` کل `src/` و `tests/` را با `tsconfig.json` (`strict`، `noUncheckedIndexedAccess`، `noUnusedLocals/Parameters`، `verbatimModuleSyntax`) بررسی می‌کند و هر خطا باعث شکست فرمان می‌شود.
 
-`.github/workflows/ci.yml` روی هر push و pull request نصب وابستگی‌ها، `bun run typecheck` و `bun test` را اجرا می‌کند. اجرای محلی همین دو مرحله: `bun run ci`.
-
 `bun test` — ۵۴ آزمون در پنج فایل:
 
 - `tests/accounts.test.ts`: ورود رمز/موبایل/گوگل، قفل تلاش ناموفق بر پایهٔ نام کاربری و IP، مقاومت در برابر `X-Forwarded-For` جعلی، محدودبودن ثبت رویداد قفل، محدودیت نرخ کد یک‌بارمصرف (شامل صفر شدن شمارش پس از پنجرهٔ ۱۵ دقیقه)، سیاست دعوت، CSRF، خروج.
