@@ -8,6 +8,7 @@
     "dev": "bun run src/server.ts",
     "start": "bun run src/server.ts",
     "migrate": "bun run src/scripts/migrate.ts",
+    "migrate:pg": "bun run src/scripts/migrate-pg.ts",
     "seed": "bun run src/seed.ts",
     "reset": "bun run src/seed.ts --reset",
     "backup": "bun run src/scripts/backup.ts",

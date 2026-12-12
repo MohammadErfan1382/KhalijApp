@@ -7,7 +7,7 @@
 ## وضعیت تحویل
 
 - گردش کامل «ثبت با موبایل → صف تأیید → تأیید و انتشار → مشاهده» سرتاسری کار می‌کند.
-- ۵۷ آزمون پذیرش/امنیتی به‌صورت خودکار اجرا می‌شوند و همه پاس می‌شوند (`bun test`).
+- ۶۰ آزمون پذیرش/امنیتی به‌صورت خودکار اجرا می‌شوند و همه پاس می‌شوند (`bun test`).
 - پشتیبان‌گیری و آزمون بازیابی انجام و نتیجه در `docs/OPERATIONS.md` ثبت شده است.
 
 ## CI
@@ -16,7 +16,7 @@
 
 1. نصب وابستگی‌ها (`bun install --frozen-lockfile`)
 2. بررسی نوع (`bun run typecheck`)
-3. اجرای ۵۷ آزمون (`bun test`)
+3. اجرای ۶۰ آزمون (`bun test`)
 
 همین مراحل به‌صورت محلی با `bun run ci` هم اجرا می‌شوند. شاخهٔ `main` حفاظت دارد: pull request تا وقتی این بررسی (`check`) سبز نشود ادغام نمی‌شود.
 
@@ -27,7 +27,7 @@
 | پیش‌فرض پیشنهادی | پیاده‌سازی فعلی | دلیل و مسیر بازگشت |
 |---|---|---|
 | Django (MVC، سمت‌سرور، فرم‌های HTML) | Bun + TypeScript با رندر HTML سمت‌سرور و مسیریاب سبک | رفتار کاربر یکی است (فرم‌ها، ریدایرکت، پیام). منطق دامنه در `src/workflow.ts` و `src/rbac.ts` مستقل از HTTP است و به Django قابل انتقال است. |
-| PostgreSQL با تراکنش و محدودیت | SQLite (WAL) با تراکنش `IMMEDIATE`، شاخص یکتا و `CHECK` | SQL استاندارد در `migrations/001_init.sql`؛ برای PostgreSQL فقط نوع داده ستون‌ها و نحو `AUTOINCREMENT` تغییر می‌کند. |
+| PostgreSQL با تراکنش و محدودیت | SQLite (WAL) با تراکنش `IMMEDIATE`، شاخص یکتا و `CHECK` | اسکیمای هم‌ارز PostgreSQL در `migrations/postgres/001_init.sql` آماده و آزمون‌شده است (`bun run migrate:pg`). کد برنامه هنوز روی SQLite اجرا می‌شود؛ مهاجرت کد و اجرای چندفرآیندی کار بعدی است. |
 | ORM و migration ابزار Django | فایل SQL شماره‌دار + `src/db.ts` | ثبت نسخه‌ها در جدول `schema_migration`؛ اجرای مکرر بی‌خطر است. |
 | احراز هویت Django | نشست کوکی HttpOnly + CSRF + هش Argon2id (`Bun.password`) | سیاست نشست و مجوز در `src/auth.ts` و `src/rbac.ts`. |
 
@@ -43,6 +43,8 @@ bun run dev            # http://127.0.0.1:3000
 ```
 
 بازسازی کامل داده نمونه: `bun run reset` (پایگاه‌داده را حذف، migration و seed را دوباره اجرا می‌کند).
+
+اسکیمای PostgreSQL (اختیاری): با تنظیم `DATABASE_URL` فرمان `bun run migrate:pg` همان جدول‌ها را در PostgreSQL می‌سازد و آزمون‌های `tests/pg.test.ts` اجرا می‌شوند.
 
 آزمون‌ها: `bun test` — بررسی نوع: `bun run typecheck` — هر دو با هم: `bun run ci`
 پشتیبان‌گیری: `bun run backup` — بازیابی: `bun run src/scripts/backup.ts --restore backups/<file>.sqlite`
@@ -68,7 +70,8 @@ bun run dev            # http://127.0.0.1:3000
 | کلید | پیش‌فرض | کاربرد |
 |---|---|---|
 | `PORT` / `APP_ORIGIN` | `3000` / `http://127.0.0.1:3000` | پورت و نشانی سرور |
-| `DB_PATH` | `./data/khalij.sqlite` | مسیر پایگاه‌داده |
+| `DB_PATH` | `./data/khalij.sqlite` | مسیر پایگاه‌داده SQLite |
+| `DATABASE_URL` | خالی | اتصال PostgreSQL برای `bun run migrate:pg` و آزمون‌های `tests/pg.test.ts` (کد برنامه هنوز از SQLite استفاده می‌کند) |
 | `SESSION_TTL_HOURS` | `12` | عمر نشست |
 | `SIGNUP_POLICY` | `invite` | سیاست ایجاد حساب (دعوت/تأیید ادمین) |
 | `STALE_AFTER_MINUTES` | `1440` | آستانه اولیه قدیمی‌شدن؛ بعد از آن از تنظیمات ادمین خوانده می‌شود (O-03) |
@@ -165,13 +168,14 @@ docs/                        تصمیم‌ها و بهره‌برداری
 
 بررسی نوع با TypeScript سخت‌گیرانه انجام می‌شود: `bun run typecheck` کل `src/` و `tests/` را با `tsconfig.json` (`strict`، `noUncheckedIndexedAccess`، `noUnusedLocals/Parameters`، `verbatimModuleSyntax`) بررسی می‌کند و هر خطا باعث شکست فرمان می‌شود.
 
-`bun test` — ۵۷ آزمون در پنج فایل:
+`bun test` — ۶۰ آزمون در شش فایل:
 
 - `tests/accounts.test.ts`: ورود رمز/موبایل/گوگل، قفل تلاش ناموفق بر پایهٔ نام کاربری و IP، مقاومت در برابر `X-Forwarded-For` جعلی، محدودبودن ثبت رویداد قفل، محدودیت نرخ کد یک‌بارمصرف (شامل صفر شدن شمارش پس از پنجرهٔ ۱۵ دقیقه)، سیاست دعوت، CSRF، خروج.
 - `tests/cash-workflow.test.ts`: گردش کامل، جدایی وظایف، برگشت، انتشار مستقیم، نسخه‌بندی، تعارض، تکرار درخواست، شمال/جنوب عراق، طلای ۱۸ عیار، «بدون نرخ»، قدیمی‌شدن، سنجش زمان.
 - `tests/transfer.test.ts`: کارمزد ثابت/درصدی، مسیر معکوس مستقل، اعتبارسنجی یک‌نوع‌بودن کارمزد، O-02، D-03 و نسخه‌بندی.
 - `tests/access.test.ts`: نشت نرخ داخلی به بیرونی (صفحه و API)، محدودیت فردی، پیش‌فرض بسته، قطع دسترسی نشست فعال، منشأ دسترسی.
 - `tests/scripts.test.ts`: هر اسکریپت `package.json` به فایل موجود اشاره می‌کند؛ نام بررسی CI و شمار آزمون‌ها در README و OPERATIONS باید با `ci.yml` و آزمون‌های واقعی یکی بماند.
+- `tests/pg.test.ts`: بدون `DATABASE_URL` رد می‌شود. اسکیمای PostgreSQL را اعمال می‌کند، جدول‌ها و ستون‌ها را با SQLite مقایسه می‌کند، و با چهار فرآیند هم‌زمان نشان می‌دهد شاخص یکتای «یک نسخهٔ منتشرشده برای هر نرخ» فقط یک برنده می‌گذارد.
 
 ## خارج از دامنه (طبق PRD)
 
