@@ -1,5 +1,7 @@
 # پلتفرم مدیریت و نمایش نرخ صرافی — MVP
 
+[![CI](https://github.com/MohammadErfan1382/KhalijApp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MohammadErfan1382/KhalijApp/actions/workflows/ci.yml)
+
 اپلیکیشن وب قابل اجرا برای ثبت، تأیید، انتشار و مشاهده نرخ نقدی و کارمزد حواله، با رابط فارسی راست‌به‌چپ و اولویت موبایل.
 
 ## وضعیت تحویل
