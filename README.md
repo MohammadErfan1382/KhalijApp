@@ -1,5 +1,7 @@
 # پلتفرم مدیریت و نمایش نرخ صرافی — MVP
 
+[![CI](https://github.com/MohammadErfan1382/KhalijApp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MohammadErfan1382/KhalijApp/actions/workflows/ci.yml)
+
 اپلیکیشن وب قابل اجرا برای ثبت، تأیید، انتشار و مشاهده نرخ نقدی و کارمزد حواله، با رابط فارسی راست‌به‌چپ و اولویت موبایل.
 
 ## وضعیت تحویل
@@ -16,7 +18,7 @@
 2. بررسی نوع (`bun run typecheck`)
 3. اجرای ۵۴ آزمون (`bun test`)
 
-همین مراحل به‌صورت محلی با `bun run ci` هم اجرا می‌شوند.
+همین مراحل به‌صورت محلی با `bun run ci` هم اجرا می‌شوند. شاخهٔ `main` حفاظت دارد: pull request تا وقتی این بررسی (`check`) سبز نشود ادغام نمی‌شود.
 
 ## انتخاب استک و انحراف مستند
 
